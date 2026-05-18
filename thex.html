@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hexagonal Thinking</title>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Bebas+Neue&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #080c14;
+    --surface: #0e1420;
+    --border: #1e2a3a;
+    --text: #e8edf5;
+    --muted: #5a7090;
+    --accent: #00d4ff;
+  }
+
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+
+  body {
+    background: var(--bg);
+    font-family: 'DM Mono', monospace;
+    color: var(--text);
+    user-select: none;
+  }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      radial-gradient(circle at 20% 20%, rgba(0,212,255,0.04) 0%, transparent 50%),
+      radial-gradient(circle at 80% 80%, rgba(156,111,255,0.04) 0%, transparent 50%),
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── TOOLBAR ── */
+  #toolbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 60px;
+    background: rgba(14,20,32,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 20px; z-index: 100;
+  }
+  #toolbar h1 {
+    font-family: 'Bebas Neue', sans-serif; font-size: 26px;
+    letter-spacing: 3px; color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,212,255,0.5);
+    margin-right: 8px; white-space: nowrap;
+  }
+  .divider { width: 1px; height: 30px; background: var(--border); }
+  .color-dot {
+    width: 22px; height: 22px; border-radius: 50%;
+    cursor: pointer; border: 2px solid transparent;
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .color-dot:hover { transform: scale(1.25); }
+  .color-dot.active { border-color: white; box-shadow: 0 0 8px rgba(255,255,255,0.5); transform: scale(1.2); }
+
+  #addBtn {
+    margin-left: auto;
+    background: var(--accent); color: #000; border: none;
+    padding: 8px 18px; font-family: 'DM Mono', monospace;
+    font-size: 13px; font-weight: 500; border-radius: 6px;
+    cursor: pointer; letter-spacing: 1px;
+    box-shadow: 0 0 16px rgba(0,212,255,0.3);
+    transition: opacity 0.15s, transform 0.15s, box-shadow 0.15s;
+    white-space: nowrap;
+  }
+  #addBtn:hover { opacity: 0.85; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(0,212,255,0.45); }
+
+  #clearBtn {
+    background: transparent; color: var(--muted);
+    border: 1px solid var(--border); padding: 8px 14px;
+    font-family: 'DM Mono', monospace; font-size: 12px;
+    border-radius: 6px; cursor: pointer;
+    transition: color 0.15s, border-color 0.15s; white-space: nowrap;
+  }
+  #clearBtn:hover { color: #f06292; border-color: #f06292; }
+
+  /* ── HINT ── */
+  #hint {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(14,20,32,0.85); border: 1px solid var(--border);
+    border-radius: 20px; padding: 8px 18px; font-size: 12px;
+    color: var(--muted); letter-spacing: 0.5px;
+    pointer-events: none; z-index: 90; transition: opacity 0.5s;
+    white-space: nowrap;
+  }
+
+  /* ── CANVAS ── */
+  #canvas { position: fixed; inset: 0; top: 60px; overflow: hidden; z-index: 1; }
+  #world { position: absolute; width: 4000px; height: 3000px; transform-origin: 0 0; }
+
+  /* ── HEXAGON ── */
+  .hex-wrap {
+    position: absolute; width: 160px; height: 180px;
+    cursor: grab;
+  }
+  .hex-wrap.dragging { cursor: grabbing; z-index: 500 !important; }
+
+  .hex-inner {
+    width: 100%; height: 100%;
+    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    position: relative; overflow: hidden;
+    transition: transform 0.2s cubic-bezier(0.34,1.56,0.64,1), filter 0.15s;
+    will-change: transform;
+  }
+  .hex-wrap:not(.dragging):hover .hex-inner { transform: scale(1.04); filter: brightness(1.12); }
+  .hex-wrap.dragging .hex-inner { transform: scale(1.06); filter: brightness(1.18); }
+  .hex-wrap.mag-pull .hex-inner {
+    transform: scale(1.1) !important;
+    filter: brightness(1.3) drop-shadow(0 0 14px rgba(255,255,255,0.45)) !important;
+    transition: transform 0.12s ease, filter 0.12s ease !important;
+  }
+
+  /* sheen */
+  .hex-inner::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.18) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .hex-text {
+    font-family: 'Kalam', cursive; font-size: 14px; font-weight: 700;
+    color: rgba(0,0,0,0.85); text-align: center;
+    padding: 20px 22px; line-height: 1.4;
+    word-break: break-word; max-width: 120px;
+    pointer-events: none; position: relative; z-index: 1;
+  }
+  .hex-placeholder {
+    font-family: 'Kalam', cursive; font-size: 12px;
+    color: rgba(0,0,0,0.38); text-align: center; padding: 20px;
+    pointer-events: none; position: relative; z-index: 1;
+  }
+
+  .hex-del {
+    position: absolute; top: 12px; right: 12px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: rgba(0,0,0,0.3); color: rgba(0,0,0,0.65);
+    border: none; font-size: 13px; line-height: 20px;
+    text-align: center; cursor: pointer; display: none; z-index: 10;
+    transition: background 0.15s;
+  }
+  .hex-wrap:hover .hex-del { display: block; }
+  .hex-del:hover { background: rgba(0,0,0,0.55); color: #fff; }
+
+  /* ── GHOST SNAP TARGET ── */
+  #snapGhost {
+    position: absolute;
+    width: 160px; height: 180px;
+    pointer-events: none;
+    z-index: 2;
+    display: none;
+    transition: left 0.08s ease, top 0.08s ease;
+  }
+  #snapGhost svg { width: 100%; height: 100%; }
+
+  @keyframes ghostPulse {
+    0%   { opacity: 0.4; }
+    100% { opacity: 0.9; }
+  }
+  #snapGhost.visible { display: block; animation: ghostPulse 0.55s ease-in-out infinite alternate; }
+
+  /* ── SNAP RIPPLE ── */
+  .snap-ripple {
+    position: absolute; inset: 0;
+    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+    background: rgba(255,255,255,0.55);
+    pointer-events: none; z-index: 600;
+    animation: snapRipple 0.5s ease-out forwards;
+  }
+  @keyframes snapRipple {
+    0%   { opacity: 0.8; transform: scale(1); }
+    100% { opacity: 0;   transform: scale(1.3); }
+  }
+
+  /* ── EDIT OVERLAY ── */
+  #editOverlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
+    z-index: 200; display: none; align-items: center; justify-content: center;
+  }
+  #editOverlay.open { display: flex; }
+  #editBox {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; width: 340px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    animation: popIn 0.22s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  @keyframes popIn {
+    from { transform: scale(0.85); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+  }
+  #editBox h3 {
+    font-family: 'Bebas Neue', sans-serif; font-size: 20px;
+    letter-spacing: 2px; color: var(--accent); margin-bottom: 16px;
+  }
+  #editTextarea {
+    width: 100%; height: 100px;
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text);
+    font-family: 'Kalam', cursive; font-size: 16px;
+    padding: 12px; resize: none; outline: none; line-height: 1.5;
+    transition: border-color 0.15s;
+  }
+  #editTextarea:focus { border-color: var(--accent); }
+  #editActions { display: flex; gap: 10px; margin-top: 14px; justify-content: flex-end; }
+  #editSave {
+    background: var(--accent); color: #000; border: none;
+    padding: 9px 22px; border-radius: 7px;
+    font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: opacity 0.15s;
+  }
+  #editSave:hover { opacity: 0.8; }
+  #editCancel {
+    background: transparent; color: var(--muted);
+    border: 1px solid var(--border); padding: 9px 16px;
+    border-radius: 7px; font-family: 'DM Mono', monospace;
+    font-size: 13px; cursor: pointer; transition: color 0.15s;
+  }
+  #editCancel:hover { color: var(--text); }
+
+  #canvas.panning { cursor: move; }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>&#x2B21; T.HEX</h1>
+  <div class="divider"></div>
+  <div style="display:flex;gap:8px;align-items:center" id="palette"></div>
+  <div class="divider"></div>
+  <button id="clearBtn">CLEAR ALL</button>
+  <button id="addBtn">+ ADD HEX</button>
+</div>
+
+<div id="canvas">
+  <div id="world">
+    <div id="snapGhost">
+      <svg viewBox="0 0 160 180" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <!-- outer dashed ring -->
+        <polygon points="80,3 157,42 157,138 80,177 3,138 3,42"
+          fill="none" stroke="rgba(0,212,255,0.3)" stroke-width="1.5" stroke-dasharray="9 5"/>
+        <!-- inner body -->
+        <polygon points="80,14 146,50 146,130 80,166 14,130 14,50"
+          fill="rgba(0,212,255,0.08)" stroke="rgba(0,212,255,0.75)" stroke-width="2"
+          filter="url(#glow)"/>
+        <!-- crosshair -->
+        <line x1="80" y1="55" x2="80" y2="125" stroke="rgba(0,212,255,0.45)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <line x1="47" y1="90" x2="113" y2="90" stroke="rgba(0,212,255,0.45)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <!-- vertex dots -->
+        <circle cx="80"  cy="14"  r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <circle cx="146" cy="50"  r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <circle cx="146" cy="130" r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <circle cx="80"  cy="166" r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <circle cx="14"  cy="130" r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <circle cx="14"  cy="50"  r="3.5" fill="rgba(0,212,255,0.9)"/>
+        <!-- center dot -->
+        <circle cx="80" cy="90" r="4" fill="rgba(0,212,255,0.6)"/>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<div id="hint">Drag a hex close to another to snap them together magnetically · Double-click to write · Scroll to zoom</div>
+
+<div id="editOverlay">
+  <div id="editBox">
+    <h3>EDIT THOUGHT</h3>
+    <textarea id="editTextarea" placeholder="Write your thought…" maxlength="120"></textarea>
+    <div id="editActions">
+      <button id="editCancel">Cancel</button>
+      <button id="editSave">Save  (Ctrl+Enter)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════
+   HEX GEOMETRY  (pointy-top, W=160 H=180)
+   size = 90 (circumradius = H/2)
+   sqrt(3)*90 ≈ 156   |   1.5*90 = 135
+   Neighbor element-position offsets:
+     E   (+156,    0)
+     NE  (+78,  -135)
+     NW  (-78,  -135)
+     W   (-156,   0)
+     SW  (-78,  +135)
+     SE  (+78,  +135)
+════════════════════════════════════════════ */
+const HEX_W = 160, HEX_H = 180;
+const DX = 156, DY = 135;   // neighbor offsets (px)
+
+const OFFSETS = [
+  { dx:  DX, dy:   0 },
+  { dx:  78, dy: -DY },
+  { dx: -78, dy: -DY },
+  { dx: -DX, dy:   0 },
+  { dx: -78, dy:  DY },
+  { dx:  78, dy:  DY },
+];
+
+/* Magnetic thresholds (world-px, center-to-center) */
+const SHOW_DIST  = 120;   // ghost appears
+const PULL_DIST  =  60;   // hex locked to slot while dragging
+const LOCK_DIST  =  70;   // on release: snap if within this
+
+const COLORS = [
+  '#f5a623','#00bfa5','#f06292','#9c6fff',
+  '#a8e063','#42a5f5','#ff7043','#ffd54f',
+];
+
+/* ── STATE ── */
+let hexes = [];
+let selectedColor = COLORS[0];
+let zCounter = 10;
+let editingId = null;
+let pan = { x: 0, y: 0 }, zoom = 1;
+let isPanning = false, panStart = {};
+
+const world   = document.getElementById('world');
+const canvas  = document.getElementById('canvas');
+const ghost   = document.getElementById('snapGhost');
+const editOverlay  = document.getElementById('editOverlay');
+const editTextarea = document.getElementById('editTextarea');
+
+/* ── PALETTE ── */
+document.getElementById('palette').innerHTML = COLORS.map((c,i) =>
+  `<div class="color-dot${i===0?' active':''}" style="background:${c}" data-color="${c}"></div>`
+).join('');
+document.getElementById('palette').addEventListener('click', e => {
+  const dot = e.target.closest('.color-dot');
+  if (!dot) return;
+  selectedColor = dot.dataset.color;
+  document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+  dot.classList.add('active');
+});
+
+/* ════════════════════════════════════════════
+   MAGNETIC SNAP HELPERS
+════════════════════════════════════════════ */
+function hexCenter(h) { return { x: h.x + HEX_W/2, y: h.y + HEX_H/2 }; }
+
+function getSnapSlots(excludeId) {
+  const slots = [];
+  const taken = new Set(hexes.map(h => key(h.x, h.y)));
+
+  hexes.forEach(h => {
+    if (h.id === excludeId) return;
+    OFFSETS.forEach(o => {
+      const sx = Math.round(h.x + o.dx), sy = Math.round(h.y + o.dy);
+      const k = key(sx, sy);
+      if (!taken.has(k)) { slots.push({ x: sx, y: sy }); taken.add(k); }
+    });
+  });
+  return slots;
+}
+
+function key(x, y) { return `${Math.round(x)},${Math.round(y)}`; }
+
+function closestSlot(elX, elY, slots, maxCenterDist) {
+  const cx = elX + HEX_W/2, cy = elY + HEX_H/2;
+  let best = null, bestD = maxCenterDist;
+  slots.forEach(s => {
+    const d = Math.hypot((s.x + HEX_W/2) - cx, (s.y + HEX_H/2) - cy);
+    if (d < bestD) { bestD = d; best = s; }
+  });
+  return best ? { slot: best, dist: bestD } : null;
+}
+
+function lerp(a, b, t) { return a + (b-a)*t; }
+
+/* ════════════════════════════════════════════
+   SNAP ANIMATION
+════════════════════════════════════════════ */
+function playSnapAnim(el) {
+  el.querySelectorAll('.snap-ripple').forEach(r => r.remove());
+  const r = document.createElement('div');
+  r.className = 'snap-ripple';
+  el.appendChild(r);
+
+  const inner = el.querySelector('.hex-inner');
+  inner.style.transition = 'transform 0.06s ease, filter 0.06s ease';
+  inner.style.transform  = 'scale(1.2)';
+  inner.style.filter     = 'brightness(1.5) drop-shadow(0 0 18px rgba(255,255,255,0.6))';
+  setTimeout(() => {
+    inner.style.transition = 'transform 0.38s cubic-bezier(0.34,1.56,0.64,1), filter 0.25s ease';
+    inner.style.transform  = 'scale(1)';
+    inner.style.filter     = '';
+  }, 70);
+  setTimeout(() => r.remove(), 520);
+}
+
+/* ════════════════════════════════════════════
+   CREATE / RENDER HEX
+════════════════════════════════════════════ */
+function createHex(x, y, color, text='') {
+  const id = 'h' + Date.now() + Math.random().toString(36).slice(2);
+  const hex = { id, x, y, color, text };
+  hexes.push(hex);
+  renderHex(hex);
+  saveState();
+  return hex;
+}
+
+function renderHex(hex) {
+  let el = document.getElementById(hex.id);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'hex-wrap';
+    el.id = hex.id;
+    el.innerHTML = `
+      <div class="hex-inner">
+        <div class="hex-text"></div>
+        <div class="hex-placeholder">double-click<br>to write</div>
+      </div>
+      <button class="hex-del">&#x2715;</button>`;
+    world.appendChild(el);
+    attachHexEvents(el, hex);
+  }
+
+  el.style.left = hex.x + 'px';
+  el.style.top  = hex.y + 'px';
+  el.querySelector('.hex-inner').style.background = hex.color;
+
+  const t  = el.querySelector('.hex-text');
+  const ph = el.querySelector('.hex-placeholder');
+  if (hex.text) {
+    t.textContent = hex.text;
+    t.style.display = 'block'; ph.style.display = 'none';
+  } else {
+    t.style.display = 'none'; ph.style.display = 'block';
+  }
+}
+
+/* ════════════════════════════════════════════
+   DRAG WITH MAGNETIC SNAP
+════════════════════════════════════════════ */
+function attachHexEvents(el, hex) {
+  let sx, sy, sx0, sy0, dragged, slots;
+  let snapTarget = null, hardSnapped = false;
+
+  /* ── MOUSE ── */
+  el.addEventListener('mousedown', e => {
+    if (e.target.classList.contains('hex-del') || e.button !== 0) return;
+    e.stopPropagation();
+    sx = e.clientX; sy = e.clientY;
+    sx0 = hex.x;   sy0 = hex.y;
+    dragged = false; hardSnapped = false; snapTarget = null;
+    slots = getSnapSlots(hex.id);
+    el.style.zIndex = ++zCounter;
+    el.classList.add('dragging');
+
+    const onMove = ev => {
+      const dx = (ev.clientX - sx) / zoom;
+      const dy = (ev.clientY - sy) / zoom;
+      if (!dragged && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) dragged = true;
+      if (!dragged) return;
+
+      const rawX = sx0 + dx, rawY = sy0 + dy;
+      applyMagnetics(el, hex, rawX, rawY, slots);
+    };
+
+    const onUp = () => {
+      el.classList.remove('dragging', 'mag-pull');
+      ghost.classList.remove('visible');
+      ghost.style.display = 'none';
+
+      if (dragged) {
+        // On release: if within lock range of a slot, snap perfectly
+        const found = closestSlot(hex.x, hex.y, slots, LOCK_DIST);
+        if (found) {
+          hex.x = found.slot.x; hex.y = found.slot.y;
+          el.style.left = hex.x + 'px'; el.style.top = hex.y + 'px';
+          playSnapAnim(el);
+        }
+        saveState();
+      }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+
+  el.addEventListener('dblclick', e => {
+    if (e.target.classList.contains('hex-del')) return;
+    e.stopPropagation();
+    openEditor(hex.id);
+  });
+
+  /* ── TOUCH ── */
+  let tx, ty, tx0, ty0, tDragged, tSlots, tSnap;
+
+  el.addEventListener('touchstart', e => {
+    if (e.target.classList.contains('hex-del')) return;
+    const t = e.touches[0];
+    tx = t.clientX; ty = t.clientY;
+    tx0 = hex.x; ty0 = hex.y;
+    tDragged = false; tSnap = null;
+    tSlots = getSnapSlots(hex.id);
+    el.style.zIndex = ++zCounter;
+    el.classList.add('dragging');
+  }, { passive: true });
+
+  el.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    const dx = (t.clientX - tx) / zoom, dy = (t.clientY - ty) / zoom;
+    if (!tDragged && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) tDragged = true;
+    if (!tDragged) return;
+    applyMagnetics(el, hex, tx0 + dx, ty0 + dy, tSlots);
+  }, { passive: false });
+
+  el.addEventListener('touchend', () => {
+    el.classList.remove('dragging', 'mag-pull');
+    ghost.classList.remove('visible');
+    ghost.style.display = 'none';
+    if (!tDragged) { openEditor(hex.id); return; }
+    const found = closestSlot(hex.x, hex.y, tSlots, LOCK_DIST);
+    if (found) {
+      hex.x = found.slot.x; hex.y = found.slot.y;
+      el.style.left = hex.x + 'px'; el.style.top = hex.y + 'px';
+      playSnapAnim(el);
+    }
+    saveState();
+  });
+
+  /* ── DELETE ── */
+  el.querySelector('.hex-del').addEventListener('click', e => {
+    e.stopPropagation();
+    el.style.transition = 'transform 0.18s ease, opacity 0.18s ease';
+    el.style.transform = 'scale(0)'; el.style.opacity = '0';
+    setTimeout(() => {
+      el.remove();
+      hexes = hexes.filter(h => h.id !== hex.id);
+      saveState();
+    }, 200);
+  });
+}
+
+/* ── Core magnetic movement logic ── */
+function applyMagnetics(el, hex, rawX, rawY, slots) {
+  const found = closestSlot(rawX, rawY, slots, SHOW_DIST);
+
+  if (found && found.dist <= PULL_DIST) {
+    /* HARD SNAP — locked to slot */
+    hex.x = found.slot.x; hex.y = found.slot.y;
+    el.classList.add('mag-pull');
+    ghost.classList.remove('visible');
+    ghost.style.display = 'none';
+
+  } else if (found) {
+    /* SOFT PULL — lerp toward slot, show ghost */
+    const t = 1 - (found.dist - PULL_DIST) / (SHOW_DIST - PULL_DIST); // 0..1
+    const strength = t * t * 0.6;
+    hex.x = lerp(rawX, found.slot.x, strength);
+    hex.y = lerp(rawY, found.slot.y, strength);
+    el.classList.remove('mag-pull');
+
+    ghost.style.display = 'block';
+    ghost.style.left    = found.slot.x + 'px';
+    ghost.style.top     = found.slot.y + 'px';
+    ghost.style.opacity = String(0.2 + t * 0.8);
+    if (!ghost.classList.contains('visible')) ghost.classList.add('visible');
+
+  } else {
+    /* FREE ── no nearby slot */
+    hex.x = rawX; hex.y = rawY;
+    el.classList.remove('mag-pull');
+    ghost.classList.remove('visible');
+    ghost.style.display = 'none';
+  }
+
+  el.style.left = hex.x + 'px';
+  el.style.top  = hex.y + 'px';
+}
+
+/* ════════════════════════════════════════════
+   EDITOR
+════════════════════════════════════════════ */
+function openEditor(id) {
+  editingId = id;
+  editTextarea.value = hexes.find(h => h.id === id)?.text || '';
+  editOverlay.classList.add('open');
+  setTimeout(() => editTextarea.focus(), 50);
+}
+function closeEditor() { editOverlay.classList.remove('open'); editingId = null; }
+
+document.getElementById('editSave').addEventListener('click', () => {
+  if (!editingId) return;
+  const hex = hexes.find(h => h.id === editingId);
+  hex.text = editTextarea.value.trim();
+  renderHex(hex); closeEditor();
+});
+document.getElementById('editCancel').addEventListener('click', closeEditor);
+editOverlay.addEventListener('click', e => { if (e.target === editOverlay) closeEditor(); });
+editTextarea.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.ctrlKey) document.getElementById('editSave').click();
+  if (e.key === 'Escape') closeEditor();
+});
+
+/* ════════════════════════════════════════════
+   ADD HEX
+════════════════════════════════════════════ */
+document.getElementById('addBtn').addEventListener('click', () => {
+  let x, y;
+  if (hexes.length > 0) {
+    const slots = getSnapSlots(null);
+    if (slots.length) {
+      const last = hexes[hexes.length - 1];
+      const lc   = hexCenter(last);
+      const best = slots.reduce((b, s) => {
+        const d = Math.hypot(s.x + HEX_W/2 - lc.x, s.y + HEX_H/2 - lc.y);
+        return d < b.d ? { s, d } : b;
+      }, { s: slots[0], d: Infinity });
+      x = best.s.x; y = best.s.y;
+    } else {
+      x = hexes[hexes.length-1].x + DX;
+      y = hexes[hexes.length-1].y;
+    }
+  } else {
+    const vw = canvas.clientWidth, vh = canvas.clientHeight;
+    x = (vw/2 - pan.x) / zoom - HEX_W/2;
+    y = (vh/2 - pan.y) / zoom - HEX_H/2;
+  }
+
+  const hex = createHex(Math.round(x), Math.round(y), selectedColor);
+  const el  = document.getElementById(hex.id);
+  el.querySelector('.hex-inner').style.transform = 'scale(0)';
+  el.querySelector('.hex-inner').style.transition = 'none';
+  requestAnimationFrame(() => {
+    el.querySelector('.hex-inner').style.transition = 'transform 0.35s cubic-bezier(0.34,1.56,0.64,1)';
+    el.querySelector('.hex-inner').style.transform  = 'scale(1)';
+  });
+  openEditor(hex.id);
+});
+
+/* ── CLEAR ── */
+document.getElementById('clearBtn').addEventListener('click', () => {
+  if (!hexes.length || !confirm('Clear all hexes?')) return;
+  document.querySelectorAll('.hex-wrap').forEach(el => el.remove());
+  hexes = []; saveState();
+});
+
+/* ════════════════════════════════════════════
+   PAN & ZOOM
+════════════════════════════════════════════ */
+function applyTransform() {
+  world.style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`;
+}
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const d  = e.deltaY < 0 ? 1.1 : 0.91;
+  const nz = Math.min(2.5, Math.max(0.3, zoom * d));
+  pan.x = mx - (mx - pan.x) * (nz/zoom);
+  pan.y = my - (my - pan.y) * (nz/zoom);
+  zoom = nz; applyTransform();
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 1 || e.button === 2) {
+    e.preventDefault(); isPanning = true;
+    panStart = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+    canvas.classList.add('panning');
+  }
+});
+window.addEventListener('mousemove', e => {
+  if (!isPanning) return;
+  pan.x = e.clientX - panStart.x; pan.y = e.clientY - panStart.y; applyTransform();
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 1 || e.button === 2) { isPanning = false; canvas.classList.remove('panning'); }
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+let lTD = null, lTM = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 2) {
+    const [a,b] = e.touches;
+    lTD = Math.hypot(b.clientX-a.clientX, b.clientY-a.clientY);
+    lTM = { x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2 };
+  }
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length !== 2) return;
+  e.preventDefault();
+  const [a,b] = e.touches;
+  const d = Math.hypot(b.clientX-a.clientX, b.clientY-a.clientY);
+  const m = { x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2 };
+  if (lTD) {
+    const nz = Math.min(2.5, Math.max(0.3, zoom * d/lTD));
+    const r  = canvas.getBoundingClientRect();
+    const mx = m.x - r.left, my = m.y - r.top;
+    pan.x = mx - (mx - pan.x)*(nz/zoom);
+    pan.y = my - (my - pan.y)*(nz/zoom);
+    zoom = nz;
+  }
+  if (lTM) { pan.x += m.x - lTM.x; pan.y += m.y - lTM.y; }
+  lTD = d; lTM = m; applyTransform();
+}, { passive: false });
+canvas.addEventListener('touchend', () => { lTD = null; lTM = null; });
+
+/* ════════════════════════════════════════════
+   PERSIST
+════════════════════════════════════════════ */
+function saveState() {
+  try { localStorage.setItem('hexagonal_v2', JSON.stringify({ hexes, pan, zoom })); } catch(e) {}
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem('hexagonal_v2') || localStorage.getItem('hexagonal_v1');
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    pan = d.pan || { x: 60, y: 60 }; zoom = d.zoom || 1; applyTransform();
+    (d.hexes || []).forEach(h => { hexes.push(h); renderHex(h); });
+    return (d.hexes||[]).length > 0;
+  } catch(e) { return false; }
+}
+
+/* ════════════════════════════════════════════
+   INIT
+════════════════════════════════════════════ */
+pan = { x: window.innerWidth/2 - 1000, y: window.innerHeight/2 - 700 };
+applyTransform();
+
+if (!loadState()) {
+  const cx = 1000, cy = 700;
+  [
+    { dx:   0, dy:   0, c: COLORS[0], t: 'Main idea' },
+    { dx:  DX, dy:   0, c: COLORS[1], t: '' },
+    { dx:  78, dy: -DY, c: COLORS[2], t: '' },
+    { dx: -78, dy: -DY, c: COLORS[3], t: '' },
+    { dx: -DX, dy:   0, c: COLORS[4], t: '' },
+    { dx: -78, dy:  DY, c: COLORS[5], t: '' },
+    { dx:  78, dy:  DY, c: COLORS[6], t: '' },
+  ].forEach(s => createHex(cx+s.dx, cy+s.dy, s.c, s.t));
+}
+
+setTimeout(() => { document.getElementById('hint').style.opacity = '0'; }, 6000);
+</script>
+</body>
+</html>
